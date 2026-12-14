@@ -885,6 +885,13 @@ test('round admission locks both parts, preserves completed labels and enforces 
   assert.equal(buttons.get('3:1').disabled, true);
   completed.add('3:0'); context.updatePartButtons();
   assert.equal(buttons.get('3:1').disabled, false);
+  context.window.aiUsSurveyAllowlistMember = true;
+  context.surveyRoundsOpen['3'] = false;
+  context.surveyRoundStates['3'] = 'closed';
+  context.updatePartButtons();
+  assert.equal(buttons.get('3:1').disabled, true);
+  assert.equal(buttons.get('3:0').textContent, '제출 완료');
+  assert.equal(buttons.get('2:1').disabled, false);
   context.window.AI_US_PREVIEW = true; context.updatePartButtons();
   assert.equal(buttons.get('2:1').disabled, false);
   context.window.AI_US_PREVIEW = false;

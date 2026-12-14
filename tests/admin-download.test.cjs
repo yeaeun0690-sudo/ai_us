@@ -1302,6 +1302,48 @@ test('stale preview refreshes on parse conflict and does not offer a retry for a
   assert.equal(harness.calls.filter(call => call.options?.method === 'POST').length, 1);
 });
 
+test('allowlist closure is above the tabs and requires admin confirmation', async () => {
+  assert.match(html, /id="panel-allowlist"[\s\S]*?id="surveyAllowlistClosureToggle"[\s\S]*?id="allowlistTabs"/);
+  for (const role of ['admin', 'researcher']) {
+    const events = {};
+    const toggle = { addEventListener(name, callback) { events[name] = callback; }, focus() {} };
+    const status = {}, audit = {}, refresh = { addEventListener() {}, focus() {} };
+    const nodes = { surveyAllowlistClosureToggle: toggle, surveyAllowlistClosureStatus: status, surveyAllowlistClosureAudit: audit, allowlistRefresh: refresh };
+    const requests = [];
+    let onOpen, confirmation;
+    const context = vm.createContext({
+      document: { getElementById: id => nodes[id] },
+      sessionStorage: { getItem: () => role },
+      aiUsOnPanelOpen(panel, callback) { assert.equal(panel, 'allowlist'); onOpen = callback; },
+      window: { aiUsConfirmSettingChange(change) { confirmation = change; return true; } },
+      aiUsRequest(url, options) {
+        requests.push({ url, method: options.method });
+        return Promise.resolve({ surveyAllowlistClosed: options.body?.surveyAllowlistClosed ?? false });
+      },
+    });
+    vm.runInContext(script.slice(script.indexOf('  function initSurveyAllowlistClosure()'), script.indexOf('  initSurveyAllowlist();')), context);
+    context.initSurveyAllowlistClosure();
+    assert.equal(toggle.disabled, true);
+    await onOpen();
+    assert.equal(toggle.disabled, role !== 'admin');
+    toggle.checked = true;
+    events.change();
+    assert.equal(requests.length, 1);
+    assert.equal(toggle.checked, false);
+    if (role === 'researcher') {
+      assert.equal(confirmation, undefined);
+      continue;
+    }
+    assert.match(confirmation.message, /일반 설문 접수와 대화문 제출 설정은 바뀌지 않습니다/);
+    await confirmation.save();
+    confirmation.onClose();
+    assert.equal(requests[1].url, '/api/v1/admin/survey-allowlist-settings');
+    assert.equal(requests[1].method, 'PUT');
+    assert.equal(toggle.checked, true);
+    assert.equal(status.textContent, '명단 접수 종료');
+  }
+});
+
 (async function runTests() {
   let failures = 0;
   for (const item of tests) {

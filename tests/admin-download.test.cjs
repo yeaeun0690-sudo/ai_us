@@ -710,22 +710,43 @@ test('local error dialog prevents duplicate global error popup without changing 
   }
 });
 
-function pauseSetup(role = 'admin') {
+function pauseSetup(role = 'admin', isChatPause = false) {
   const harness = approvalSetup(role);
   const element = () => ({ listeners: {}, addEventListener(name, listener) { this.listeners[name] = listener; }, focus() {} });
   const toggle = element(), status = element(), audit = element(), refresh = element(), navigation = element();
   const originalGet = harness.context.document.getElementById;
-  harness.context.document.getElementById = id => ({ participationPauseToggle: toggle, participationPauseStatus: status, participationPauseAudit: audit, roundSettingsRefresh: refresh }[id] || originalGet(id));
+  const prefix = isChatPause ? 'chatSubmissionPause' : 'participationPause';
+  const field = isChatPause ? 'chatSubmissionsPaused' : 'participationPaused';
+  harness.context.document.getElementById = id => ({ [prefix + 'Toggle']: toggle, [prefix + 'Status']: status, [prefix + 'Audit']: audit, roundSettingsRefresh: refresh }[id] || originalGet(id));
   harness.context.document.querySelector = () => navigation;
   harness.context.sessionStorage = { getItem: () => role };
   harness.context.aiUsRequest = (path, options) => {
     harness.calls.push({ path, options });
-    return Promise.resolve({ participationPaused: options.method === 'PUT' ? options.body.participationPaused : false, updatedAt: '2026-11-05T00:00:00Z', updatedBy: '<admin>' });
+    return Promise.resolve({ [field]: options.method === 'PUT' ? options.body[field] : false, updatedAt: '2026-11-05T00:00:00Z', updatedBy: '<admin>' });
   };
-  vm.runInContext(script.slice(script.indexOf('  function initParticipationSettings(){'), script.indexOf('  function initSurveyRoundSettings(){')), harness.context);
-  harness.context.initParticipationSettings();
+  vm.runInContext(script.slice(script.indexOf('  function initParticipationSettings('), script.indexOf('  function initSurveyRoundSettings(){')), harness.context);
+  harness.context.initParticipationSettings(isChatPause);
   return Object.assign(harness, { pauseToggle: toggle, pauseStatus: status, audit, refresh, navigation, writes: () => harness.calls.filter(call => call.options.method === 'PUT') });
 }
+
+test('chat pause is below the global pause and saves independently after confirmation', async () => {
+  assert.match(html, /id="participationPauseToggle"[\s\S]*?id="chatSubmissionPauseToggle"[\s\S]*?id="roundSettingsRefresh"/);
+  for (const role of ['admin', 'researcher']) {
+    const harness = pauseSetup(role, true);
+    await harness.navigation.listeners.click();
+    assert.equal(harness.calls[0].path, '/api/v1/researcher/chat-submission-settings');
+    assert.equal(harness.pauseToggle.disabled, role !== 'admin');
+    harness.pauseToggle.checked = true;
+    harness.pauseToggle.listeners.change();
+    assert.equal(harness.writes().length, 0);
+    if (role !== 'admin') continue;
+    await harness.ids.autoApprovalYes.listeners.click();
+    assert.equal(harness.writes()[0].path, '/api/v1/admin/chat-submission-settings');
+    assert.equal(harness.writes()[0].options.body.chatSubmissionsPaused, true);
+    assert.equal(harness.pauseToggle.checked, true);
+    assert.equal(harness.pauseStatus.textContent, '전체 대화문 제출 중단 중');
+  }
+});
 
 test('global pause confirms cancel and saves once with busy dismissal blocked', async () => {
   const harness = pauseSetup();
@@ -1307,8 +1328,8 @@ test('allowlist closure is above the tabs and requires admin confirmation', asyn
   for (const role of ['admin', 'researcher']) {
     const events = {};
     const toggle = { addEventListener(name, callback) { events[name] = callback; }, focus() {} };
-    const status = {}, audit = {}, refresh = { addEventListener() {}, focus() {} };
-    const nodes = { surveyAllowlistClosureToggle: toggle, surveyAllowlistClosureStatus: status, surveyAllowlistClosureAudit: audit, allowlistRefresh: refresh };
+    const status = {}, description = {}, audit = {}, refresh = { addEventListener() {}, focus() {} };
+    const nodes = { surveyAllowlistClosureToggle: toggle, surveyAllowlistClosureStatus: status, surveyAllowlistClosureDescription: description, surveyAllowlistClosureAudit: audit, allowlistRefresh: refresh };
     const requests = [];
     let onOpen, confirmation;
     const context = vm.createContext({
@@ -1324,12 +1345,15 @@ test('allowlist closure is above the tabs and requires admin confirmation', asyn
     vm.runInContext(script.slice(script.indexOf('  function initSurveyAllowlistClosure()'), script.indexOf('  initSurveyAllowlist();')), context);
     context.initSurveyAllowlistClosure();
     assert.equal(toggle.disabled, true);
+    assert.equal(description.textContent, '');
     await onOpen();
     assert.equal(toggle.disabled, role !== 'admin');
+    assert.match(description.textContent, /회차별 설정과 참여 기한을 충족할 때만/);
     toggle.checked = true;
     events.change();
     assert.equal(requests.length, 1);
     assert.equal(toggle.checked, false);
+    assert.match(description.textContent, /회차별 설정과 참여 기한을 충족할 때만/);
     if (role === 'researcher') {
       assert.equal(confirmation, undefined);
       continue;
@@ -1341,6 +1365,14 @@ test('allowlist closure is above the tabs and requires admin confirmation', asyn
     assert.equal(requests[1].method, 'PUT');
     assert.equal(toggle.checked, true);
     assert.equal(status.textContent, '명단 접수 종료');
+    assert.match(description.textContent, /신규 설문 제출과 중간 저장이 차단됩니다/);
+    toggle.checked = false;
+    events.change();
+    assert.match(description.textContent, /신규 설문 제출과 중간 저장이 차단됩니다/);
+    await confirmation.save();
+    confirmation.onClose();
+    assert.equal(toggle.checked, false);
+    assert.match(description.textContent, /회차별 설정과 참여 기한을 충족할 때만/);
   }
 });
 

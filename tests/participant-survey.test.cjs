@@ -1014,6 +1014,31 @@ test('direct survey opening cannot bypass round closure, status readiness or par
   assert.equal(context.openSurvey(0), 'opened');
 });
 
+test('the public home shows the research closure announcement before policy loads', () => {
+  const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+  const notice = html.match(/<section\b[^>]*aria-labelledby="researchClosureNoticeTitle"[^>]*>[\s\S]*?<\/section>/);
+  assert.ok(notice);
+  assert.ok(notice.index < html.indexOf('<header class="hero">'));
+  assert.doesNotMatch(notice[0].split('>')[0], /\bhidden\b|data-participation-notice/);
+  assert.match(notice[0], /청소년 여러분의 적극적인 참여 덕분에 본 사이트에서 진행되는 연구자료 조사는 종료되었습니다\. 리워드는 12월 초에 1차 발송되었으며 12월 말에 2차 발송됩니다\. 2027년도에 진행되는 연구에서 뵙겠습니다\. 감사합니다\. - AI 마음탐사대 연구진 드림/);
+});
+
+test('chat pause hides uploads even with a completed survey and consent', () => {
+  const eligibility = {};
+  const chatOpen = { style: {} }, chatLocked = { style: {} };
+  const context = vm.createContext({
+    window: { aiUsChatSubmissionsPaused: true, aiUsCompletedRounds: [1] },
+    chatOpen, chatLocked, chatTabBtn: null,
+    sessionStorage: { getItem: () => 'true' },
+    document: { querySelectorAll: () => [], getElementById: id => id === 'chatEligibilityMessage' ? eligibility : null },
+  });
+  vm.runInContext(slice(current, '    function applyChatConsent()', '    window.applyChatConsent='), context);
+  context.applyChatConsent();
+  assert.equal(chatOpen.style.display, 'none');
+  assert.equal(chatLocked.style.display, '');
+  assert.equal(eligibility.textContent, '대화문 신규 제출이 일시 중단되었습니다.');
+});
+
 test('pause policy shows the approved notice, reverses and fails closed on lookup errors', async () => {
   const notices = [{ hidden: true }, { hidden: true }, { hidden: true }];
   const messages = [{ textContent: '' }, { textContent: '' }, { textContent: '' }];

@@ -601,8 +601,12 @@
             <a class="btn btn-ghost" href="./?round=3&amp;preview=sec2" target="_blank" rel="noopener">T3 중고등 파트 2 미리보기</a>
           </div>
           <div class="participation-setting">
-            <div class="setting-copy"><b id="participationPauseLabel">전체 접수 일시 중단</b><p>신규 가입은 중단됩니다. 기존 참가자는 허용된 후속 설문에 참여할 수 있으며, 설문 완료·동의자는 대화문을 추가 제출할 수 있습니다.</p><p id="participationPauseAudit">현재 상태를 확인해 주세요.</p></div>
+            <div class="setting-copy"><b id="participationPauseLabel">전체 접수 일시 중단</b><p>신규 가입과 일반 설문 접수를 중단합니다. 허용 명단과 대화문 제출 설정은 변경되지 않습니다.</p><p id="participationPauseAudit">현재 상태를 확인해 주세요.</p></div>
             <label class="approval-switch"><input id="participationPauseToggle" type="checkbox" aria-labelledby="participationPauseLabel" disabled><span id="participationPauseStatus" role="status" aria-live="polite">확인 중</span></label>
+          </div>
+          <div class="participation-setting">
+            <div class="setting-copy"><b id="chatSubmissionPauseLabel">전체 대화문 제출 일시 중단</b><p id="chatSubmissionPauseAudit">현재 상태를 확인해 주세요.</p></div>
+            <label class="approval-switch"><input id="chatSubmissionPauseToggle" type="checkbox" role="switch" aria-labelledby="chatSubmissionPauseLabel" disabled><span id="chatSubmissionPauseStatus" role="status" aria-live="polite">확인 중</span></label>
           </div>
           <div class="filters"><button class="btn btn-ghost" id="roundSettingsRefresh" type="button">새로고침</button></div>
           <p class="note" id="roundSettingsMessage" role="status" aria-live="polite"></p>
@@ -766,8 +770,8 @@
         <div class="panel" id="panel-allowlist">
           <div class="allowlist-heading"><h2>설문 허용 명단</h2><button class="btn btn-ghost" id="allowlistRefresh" type="button" aria-label="허용 명단 새로고침" title="새로고침">&#8635;</button></div>
           <div class="participation-setting">
-            <div class="setting-copy"><b id="surveyAllowlistClosureLabel">허용 명단 접수 종료</b><p id="surveyAllowlistClosureAudit">현재 상태를 확인하고 있어요.</p></div>
-            <label class="approval-switch"><input id="surveyAllowlistClosureToggle" type="checkbox" role="switch" aria-labelledby="surveyAllowlistClosureLabel" disabled><span id="surveyAllowlistClosureStatus" role="status" aria-live="polite">확인 중</span></label>
+            <div class="setting-copy"><b id="surveyAllowlistClosureLabel">허용 명단 접수 종료</b><p id="surveyAllowlistClosureDescription"></p><p id="surveyAllowlistClosureAudit">현재 상태를 확인하고 있어요.</p></div>
+            <label class="approval-switch"><input id="surveyAllowlistClosureToggle" type="checkbox" role="switch" aria-labelledby="surveyAllowlistClosureLabel" aria-describedby="surveyAllowlistClosureDescription" disabled><span id="surveyAllowlistClosureStatus" role="status" aria-live="polite">확인 중</span></label>
           </div>
           <div class="allowlist-tabs" id="allowlistTabs" role="tablist" aria-label="허용 명단 그룹"></div>
           <div id="allowlistReport" role="tabpanel" aria-label="허용 명단 조회">
@@ -2120,24 +2124,25 @@
     loadApplications();
   })();
 
-  function initParticipationSettings(){
-    var toggle=document.getElementById('participationPauseToggle'),status=document.getElementById('participationPauseStatus'),audit=document.getElementById('participationPauseAudit'),refresh=document.getElementById('roundSettingsRefresh');
+  function initParticipationSettings(isChatPause){
+    var prefix=isChatPause?'chatSubmissionPause':'participationPause',field=isChatPause?'chatSubmissionsPaused':'participationPaused',endpoint=isChatPause?'chat-submission-settings':'participation-settings',label=isChatPause?'전체 대화문 제출':'전체 접수';
+    var toggle=document.getElementById(prefix+'Toggle'),status=document.getElementById(prefix+'Status'),audit=document.getElementById(prefix+'Audit'),refresh=document.getElementById('roundSettingsRefresh');
     if(!toggle)return;
     var role=sessionStorage.getItem('ai_us_role'),paused=false,loaded=false,loading=false,pending=false;
     function render(){
       toggle.checked=paused;toggle.disabled=role!=='admin'||!loaded||loading||pending;
-      status.textContent=loading?'확인 중':!loaded?'확인 필요':paused?'전체 접수 중단 중':'회차별 접수 설정 적용';
+      status.textContent=loading?'확인 중':!loaded?'확인 필요':paused?label+' 중단 중':isChatPause?'기존 제출 자격 적용':'회차별 접수 설정 적용';
     }
     function apply(record){
-      if(!record||typeof record.participationPaused!=='boolean')throw new Error('접수 상태를 확인할 수 없습니다. 새로고침해 주세요.');
-      paused=record.participationPaused;loaded=true;
+      if(!record||typeof record[field]!=='boolean')throw new Error(label+' 상태를 확인할 수 없습니다. 새로고침해 주세요.');
+      paused=record[field];loaded=true;
       var date=record.updatedAt?new Date(record.updatedAt):null;
       audit.textContent=(date&&!isNaN(date.getTime())?'최종 변경: '+date.toLocaleString('ko-KR',{timeZone:'Asia/Seoul'})+' KST · '+(record.updatedBy||'-'):'변경 기록 없음')+(role==='admin'?'':' · 조회 전용');
     }
     function load(){
       if(loading||pending||!['admin','researcher'].includes(role))return;
       loading=true;loaded=false;render();
-      return aiUsRequest('/api/v1/researcher/participation-settings',{cache:'no-store',localErrorDialog:true}).then(apply)
+      return aiUsRequest('/api/v1/researcher/'+endpoint,{cache:'no-store',localErrorDialog:true}).then(apply)
         .catch(function(error){audit.textContent=error.message;}).finally(function(){loading=false;render();});
     }
     toggle.addEventListener('change',function(){
@@ -2145,11 +2150,11 @@
       if(role!=='admin'||!loaded||loading||pending||requested===paused)return;
       pending=true;render();
       var opened=window.aiUsConfirmSettingChange({
-        title:requested?'전체 접수를 일시 중단할까요?':'전체 접수 중단을 해제할까요?',
-        message:requested?'신규 가입과 일반 설문 접수를 중단합니다. 개인별로 허용된 T2 후속 참여와 개방된 T3 참여는 유지되며, 설문 완료·동의자는 대화문을 추가 제출할 수 있습니다. 기존 응답과 제출 내역은 유지됩니다.':'신규 가입과 설정에서 허용된 설문 접수를 다시 허용합니다. 회차별 제출 허용·기간 종료 및 후속 명단·기한 제한은 변경되지 않습니다.',
-        savingTitle:'전체 접수 설정을 저장하고 있어요',errorTitle:'전체 접수 설정을 확인하지 못했어요',
-        save:function(){return aiUsRequest('/api/v1/admin/participation-settings',{method:'PUT',body:{participationPaused:requested},localErrorDialog:true}).then(function(record){
-          if(!record||record.participationPaused!==requested)throw new Error('저장 결과를 확인할 수 없습니다. 새로고침해 주세요.');
+        title:requested?label+'를 일시 중단할까요?':label+' 중단을 해제할까요?',
+        message:isChatPause?(requested?'모든 참가자의 새 대화문 제출을 막습니다. 로그인, 기존 제출 내역 조회 및 삭제 요청과 설문 접수 설정은 유지됩니다.':'기존 제출 자격을 충족하는 참가자의 대화문 제출을 다시 허용합니다.'):(requested?'신규 가입과 일반 설문 접수를 중단합니다. 허용 명단과 대화문 제출 설정, 기존 응답은 유지됩니다.':'신규 가입과 설정에서 허용된 설문 접수를 다시 허용합니다. 회차별 제출 허용·기간 종료 및 후속 명단·기한 제한은 변경되지 않습니다.'),
+        savingTitle:label+' 설정을 저장하고 있어요',errorTitle:label+' 설정을 확인하지 못했어요',
+        save:function(){var body={};body[field]=requested;return aiUsRequest('/api/v1/admin/'+endpoint,{method:'PUT',body:body,localErrorDialog:true}).then(function(record){
+          if(!record||record[field]!==requested)throw new Error('저장 결과를 확인할 수 없습니다. 새로고침해 주세요.');
           apply(record);render();
         }).catch(function(error){loaded=false;audit.textContent='변경 결과를 확인하려면 새로고침해 주세요.';render();throw error;});},
         onClose:function(){pending=false;render();if(!toggle.disabled)toggle.focus();else refresh.focus();}
@@ -2227,6 +2232,7 @@
   }
   initSurveyRoundSettings();
   initParticipationSettings();
+  initParticipationSettings(true);
   function initSurveyAllowlist(){
     var tabs=document.getElementById('allowlistTabs'),body=document.getElementById('allowlistBody'),refresh=document.getElementById('allowlistRefresh');
     if(!tabs||!body||!refresh)return;
@@ -2267,11 +2273,13 @@
   }
   function initSurveyAllowlistClosure(){
     var toggle=document.getElementById('surveyAllowlistClosureToggle'),status=document.getElementById('surveyAllowlistClosureStatus'),audit=document.getElementById('surveyAllowlistClosureAudit'),refresh=document.getElementById('allowlistRefresh');
+    var description=document.getElementById('surveyAllowlistClosureDescription');
     var isAdmin=sessionStorage.getItem('ai_us_role')==='admin',closed=false,loaded=false,loading=false,pending=false;
     function render(){
       toggle.checked=closed;
       toggle.disabled=!isAdmin||!loaded||loading||pending;
       status.textContent=loading?'확인 중':!loaded?'확인 필요':closed?'명단 접수 종료':'회차별 명단 설정 적용';
+      description.textContent=!loaded?'':closed?'모든 허용 탭과 테스터 명단을 통한 신규 설문 제출과 중간 저장이 차단됩니다. 기존 명단과 응답은 유지되며, 일반 설문 접수와 대화문 제출 설정에는 영향이 없습니다.':'허용 명단과 테스터 명단에 있는 대상자는 회차별 설정과 참여 기한을 충족할 때만 설문을 제출할 수 있습니다.';
     }
     function apply(record){
       if(!record||typeof record.surveyAllowlistClosed!=='boolean')throw new Error('허용 명단 접수 상태를 확인할 수 없습니다.');

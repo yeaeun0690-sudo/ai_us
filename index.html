@@ -576,10 +576,9 @@
     </div>
   </nav>
 
-  <section class="participation-notice" data-participation-notice hidden aria-label="접수 안내" aria-live="polite">
-    <h2>[안내] 설문 접수 일시 중단</h2>
-    <p data-participation-message></p>
-    <p>신규 가입은 중단되며, 후속 설문은 허용된 대상자만 참여할 수 있습니다.</p>
+  <section class="participation-notice" aria-labelledby="researchClosureNoticeTitle">
+    <h2 id="researchClosureNoticeTitle">[안내] 연구자료 조사 종료</h2>
+    <p>청소년 여러분의 적극적인 참여 덕분에 본 사이트에서 진행되는 연구자료 조사는 종료되었습니다. 리워드는 12월 초에 1차 발송되었으며 12월 말에 2차 발송됩니다. 2027년도에 진행되는 연구에서 뵙겠습니다. 감사합니다. - AI 마음탐사대 연구진 드림</p>
     <button id="participationStatusRetry" type="button" class="linkbtn" hidden>접수 상태 다시 확인</button>
   </section>
 
@@ -1364,12 +1363,14 @@
   setTimeout(aiUsCheckHealth,500);
   window.aiUsAdmissionReady=false;
   window.aiUsParticipationPaused=true;
+  window.aiUsChatSubmissionsPaused=false;
   window.aiUsChatSubmissionAllowed=false;
   window.aiUsChatSubmissionReason='제출 가능 여부를 확인하고 있어요.';
   function aiUsApplyParticipationStatus(data){
     if(!data||typeof data.participationPaused!=='boolean')throw new Error('접수 상태를 확인하지 못했습니다.');
     window.aiUsAdmissionReady=true;
     window.aiUsParticipationPaused=data.participationPaused===true;
+    if(typeof data.chatSubmissionsPaused==='boolean')window.aiUsChatSubmissionsPaused=data.chatSubmissionsPaused;
     document.body.classList.toggle('participation-paused',window.aiUsParticipationPaused);
     document.querySelectorAll('[data-participation-notice]').forEach(function(notice){notice.hidden=!window.aiUsParticipationPaused;});
     document.querySelectorAll('[data-participation-message]').forEach(function(message){message.textContent=data.participationNotice||data.notice||'응답 자료 검수 중입니다. 현재는 설문을 이미 완료한 기존 참가자의 대화문 제출만 가능하며, 재개 시 문자로 안내드립니다.';});
@@ -2640,8 +2641,9 @@
       var rounds=window.aiUsCompletedRounds||[];
       var completedRound=[3,2,1].find(function(round){return rounds.indexOf(round)>=0;});
       var consent=!window.AI_US_PREVIEW&&sessionStorage.getItem('ai_us_chat_consent')==='true'&&!!completedRound;
-      if(window.aiUsParticipationPaused)consent=consent&&window.aiUsChatSubmissionAllowed===true;
-      var eligibility=document.getElementById('chatEligibilityMessage');if(eligibility)eligibility.textContent=window.aiUsParticipationPaused?(window.aiUsChatSubmissionReason||'설문을 한 회차 이상 완료하고 대화문 제출에 동의하면 추가 제출할 수 있습니다.'):'신청할 때 대화문 제출에 동의하고 설문을 한 회차 이상 완료하면 이용할 수 있어요.';
+      if(window.aiUsChatSubmissionsPaused)consent=false;
+      else if(window.aiUsParticipationPaused)consent=consent&&window.aiUsChatSubmissionAllowed===true;
+      var eligibility=document.getElementById('chatEligibilityMessage');if(eligibility)eligibility.textContent=window.aiUsChatSubmissionsPaused?'대화문 신규 제출이 일시 중단되었습니다.':window.aiUsParticipationPaused?(window.aiUsChatSubmissionReason||'설문을 한 회차 이상 완료하고 대화문 제출에 동의하면 추가 제출할 수 있습니다.'):'신청할 때 대화문 제출에 동의하고 설문을 한 회차 이상 완료하면 이용할 수 있어요.';
       document.querySelectorAll('.chat-go').forEach(function(button){button.setAttribute('data-point','afterRound'+(completedRound||1));});
       var pointLabel=document.getElementById('chatPointLabel');if(pointLabel)pointLabel.textContent=(completedRound?completedRound+'차 설문 완료 후 제출':'설문 완료 후 제출')+' · 10,000원 상당';
       if(chatOpen&&chatLocked){
@@ -2798,6 +2800,7 @@
       if(chatSubmitting) return;
       var err=document.getElementById('chatErr'); err.textContent=''; err.classList.remove('show');
       function showChatErr(message){err.textContent=message;err.classList.add('show');}
+      if(window.aiUsChatSubmissionsPaused){showChatErr('대화문 신규 제출이 일시 중단되었습니다.');return;}
       if(window.aiUsParticipationPaused&&window.aiUsChatSubmissionAllowed!==true){showChatErr(window.aiUsChatSubmissionReason||'현재 대화문을 제출할 수 없습니다.');return;}
       var files = chatFile ? (chatFile.length!==undefined ? chatFile : [chatFile]) : [];
       if(!files.length){
@@ -2871,7 +2874,7 @@
           });});
         }).catch(function(error){document.getElementById('historyList').textContent=error.message;});
     }
-    function openChat(point){if(window.aiUsParticipationPaused&&window.aiUsChatSubmissionAllowed!==true)return;chatPoint=point||'afterRound1'; renderToolSelect(); chatOv.classList.add('open'); document.body.style.overflow='hidden'; }
+    function openChat(point){if(window.aiUsChatSubmissionsPaused||(window.aiUsParticipationPaused&&window.aiUsChatSubmissionAllowed!==true))return;chatPoint=point||'afterRound1'; renderToolSelect(); chatOv.classList.add('open'); document.body.style.overflow='hidden'; }
     function openHistory(){ chatHistoryBusy=false; renderHistory(); chatOv.classList.add('open'); document.body.style.overflow='hidden'; }
     function closeChat(){ chatOv.classList.remove('open'); document.body.style.overflow=''; }
     document.querySelectorAll('#tab-chat .sv-card.available .chat-go').forEach(function(b){
